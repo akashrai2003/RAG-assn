@@ -1,0 +1,25 @@
+{"id": "holdout-01", "source": "2512.02556v1", "category": "number", "question": "What fraction of pre-training cost did the post-training budget exceed?", "rubric": "10%.", "pages": [2]}
+{"id": "holdout-02", "source": "2512.02556v1", "category": "number", "question": "How many steps did the dense warm-up last?", "rubric": "1,000.", "pages": [4]}
+{"id": "holdout-03", "source": "2512.02556v1", "category": "number", "question": "How many tokens did the lightning indexer see in warm-up?", "rubric": "2.1B.", "pages": [4]}
+{"id": "holdout-04", "source": "2512.02556v1", "category": "concept", "question": "What remains frozen during dense warm-up?", "rubric": "All parameters except the lightning indexer.", "pages": [4]}
+{"id": "holdout-05", "source": "2512.02556v1", "category": "concept", "question": "How were user preferences estimated for the parity evaluation?", "rubric": "Indirectly using ChatbotArena.", "pages": [5]}
+{"id": "holdout-06", "source": "2512.02556v1", "category": "number", "question": "How much did the researchers assume they paid to rent one H800 for an hour?", "rubric": "2 USD per GPU hour.", "pages": [5]}
+{"id": "holdout-07", "source": "2512.02556v1", "category": "concept", "question": "How was DSA simulated for short-sequence prefilling?", "rubric": "Masked MHA mode.", "pages": [5]}
+{"id": "holdout-08", "source": "2512.02556v1", "category": "figure", "question": "What mechanism is illustrated in Figure 4?", "rubric": "Thinking retention during tool calls.", "pages": [9]}
+{"id": "holdout-09", "source": "2512.02556v1", "category": "concept", "question": "If only a tool result is appended, what happens to reasoning content?", "rubric": "It is retained.", "pages": [9]}
+{"id": "holdout-10", "source": "2512.02556v1", "category": "concept", "question": "Why might Roo Code fail to benefit from reasoning persistence?", "rubric": "Tool interactions may be represented as user messages, which discard earlier reasoning.", "pages": [9]}
+{"id": "holdout-11", "source": "2512.02556v1", "category": "number", "question": "How many task-oriented environments did the environment-synthesis agent generate?", "rubric": "1,827.", "pages": [11]}
+{"id": "holdout-12", "source": "2512.02556v1", "category": "concept", "question": "What format was used for the results of code agent tests?", "rubric": "JUnit.", "pages": [11]}
+{"id": "holdout-13", "source": "2512.02556v1", "category": "concept", "question": "What kinds of tasks did the Jupyter Notebook code interpreter address?", "rubric": "Math, logic and data science.", "pages": [11]}
+{"id": "holdout-14", "source": "2512.02556v1", "category": "number", "question": "Which temperature and context window were used in the main evaluation?", "rubric": "1.0 and 128K tokens.", "pages": [13]}
+{"id": "holdout-15", "source": "2512.02556v1", "category": "table", "question": "According to Table 3, what did Gemini 3.0 Pro score on GPQA Diamond?", "rubric": "91.9.", "pages": [15]}
+{"id": "holdout-16", "source": "2512.02556v1", "category": "table", "question": "What medal and total did Speciale receive at IMO 2025?", "rubric": "Gold and 35/42.", "pages": [15]}
+{"id": "holdout-17", "source": "2512.02556v1", "category": "table", "question": "How many problems did Speciale solve in the ICPC WF 2025 overall?", "rubric": "10/12.", "pages": [15]}
+{"id": "holdout-18", "source": "2512.02556v1", "category": "table", "question": "What was the GPT-5-Thinking Pass@4 result on general synthesized tasks?", "rubric": "82%.", "pages": [16]}
+{"id": "holdout-19", "source": "2512.02556v1", "category": "multi", "question": "List the concluding limitations relative to leading closed-source systems.", "rubric": "Breadth of knowledge, token efficiency and solving complex tasks.", "pages": [17, 18]}
+{"id": "holdout-20", "source": "2512.02556v1", "category": "figure", "question": "Which modes of MLA did Terminus use for prefilling and decoding according to Figure 7?", "rubric": "MHA for prefilling, MQA for decoding.", "pages": [20]}
+{"id": "holdout-21", "source": "2512.02556v1", "category": "number", "question": "For IOI how many candidates were sampled before filtering for each problem?", "rubric": "500.", "pages": [22]}
+{"id": "holdout-22", "source": "2512.02556v1", "category": "number", "question": "How many initial candidate solutions per ICPC problem were generated?", "rubric": "32.", "pages": [22]}
+{"id": "holdout-23", "source": "2512.02556v1", "category": "concept", "question": "Were contest solvers given internet access?", "rubric": "No internet access or tools.", "pages": [22]}
+{"id": "holdout-24", "source": "2512.02556v1", "category": "unsupported", "question": "What mortgage interest rate does RAKBANK offer today?", "rubric": "Abstain.", "pages": []}
+{"id": "holdout-25", "source": "2512.02556v1", "category": "unsupported", "question": "What is the paper's measured accuracy on the bank's internal sanctions list?", "rubric": "Abstain.", "pages": []}

@@ -1,0 +1,27 @@
+[project]
+name = "pdf-qa-assignment"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "beautifulsoup4",
+    "chromadb",
+    "fastapi",
+    "httpx",
+    "lxml",
+    "pydantic-settings",
+    "pymupdf",
+    "rank-bm25",
+    "uvicorn",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
