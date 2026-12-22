@@ -14,7 +14,6 @@ import {
   PanelRight,
   RotateCcw,
   Square,
-  ShieldCheck,
 } from "lucide-react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
@@ -23,12 +22,9 @@ import "@fontsource/source-serif-4/latin-400.css";
 import { Reader, type Block } from "./Reader";
 import "./style.css";
 
-const suggestions = [
-  { icon: Layers3, q: "How does DeepSeek Sparse Attention work?" },
-  { icon: ChartNoAxesColumn, q: "Compare Speciale and Thinking on AIME 2025." },
-  { icon: FunctionSquare, q: "What does Equation 1 measure?" },
-];
-type Claim = { image?: string; text: string; refs: number[] };
+const suggestions = [Layers3, ChartNoAxesColumn, FunctionSquare];
+type Paper = { id: string; title: string; pages: number };
+type Claim = { text: string; refs: number[] };
 type Turn = {
   answered?: boolean;
   draft?: string;
@@ -47,7 +43,6 @@ const cover: Block = {
   section: "",
   text: "",
   kind: "",
-  equation: "",
   id: "",
 };
 function Formula({ value }: { value: string }) {
@@ -78,7 +73,6 @@ function Answer({ turn, open }: { turn: Turn; open: (b: Block) => void }) {
             .map((part, j) =>
               j % 2 ? <Formula key={j} value={part} /> : part,
             )}
-          {c.image && <img width="100%" src={c.image} alt={c.text} />}
           {c.refs.map((n) => (
             <button
               className="cite"
@@ -113,7 +107,6 @@ function Answer({ turn, open }: { turn: Turn; open: (b: Block) => void }) {
                   [{i + 1}] &nbsp; p. {b.page} · {b.section}
                 </strong>
                 {b.text}
-                {b.equation && <img width="100%" src={b.equation} alt={b.id} />}
               </button>
             ))}
           </details>
@@ -157,14 +150,20 @@ export function App() {
   const [text, setText] = useState(""),
     [turns, setTurns] = useState<Turn[]>([]),
     [busy, setBusy] = useState(false);
-  const [papers, setPapers] = useState([
-    { id: "default", title: "DeepSeek-V3.2", pages: 23 },
-  ]);
-  const [scope, setScope] = useState("default");
+  const [papers, setPapers] = useState<Paper[]>([]);
+  const [documents, setDocuments] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const current = papers.find((p) => p.id === scope);
-  const selected = current?.title || "All papers";
+  const active = documents.length
+    ? papers.filter((p) => documents.includes(p.id))
+    : papers;
+  const selected =
+    documents.length === 0
+      ? "All papers"
+      : active.length === 1
+        ? active[0].title
+        : active.length + " papers";
+  const preview = focus.paper ? focus : { ...cover, paper: active[0]?.id };
   useEffect(() => {
     fetch("/api/papers")
       .then((r) => r.json())
@@ -173,9 +172,9 @@ export function App() {
       })
       .catch(() => setNotice("Could not load papers."));
   }, []);
-  function choose(id: string) {
-    setScope(id);
-    setFocus({ ...cover, paper: id === "all" ? "default" : id });
+  function choose(ids: string[]) {
+    setDocuments(ids);
+    setFocus(cover);
     setTurns([]);
     setText("");
   }
@@ -207,7 +206,7 @@ export function App() {
         errors.push(file.name + " · " + (e as Error).message);
       }
     }
-    if (added.length) choose(added.length > 1 ? "all" : added[0].id);
+    if (added.length) choose([]);
     setNotice(errors.join(" · "));
     setBusy(false);
   }
@@ -232,7 +231,7 @@ export function App() {
     setVisible(true);
   }
   async function ask(q: string) {
-    if (busy || !q.trim()) return;
+    if (busy || !papers.length || !q.trim()) return;
     setText("");
     setBusy(true);
     abort.current = new AbortController();
@@ -240,7 +239,7 @@ export function App() {
       question: q,
       claims: [],
       blocks: [],
-      status: "Searching the paper…",
+      status: "Searching papers…",
     };
     const update = (change: Partial<Turn>) => {
       turn = { ...turn, ...change };
@@ -253,7 +252,7 @@ export function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text: q,
-          scope,
+          documents,
           history: turns
             .filter((t) => t.answered)
             .slice(-4)
@@ -326,25 +325,32 @@ export function App() {
         <i />
         <div className="doc">
           <FileText />
-          <select
-            disabled={busy}
-            aria-label="Paper scope"
-            value={scope}
-            onChange={(e) => choose(e.target.value)}
-          >
-            {papers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title} · {p.pages} pp.
-              </option>
-            ))}
-            {papers.length > 0 && (
-              <option value="all" disabled={papers.length < 2}>
-                {papers.length > 1
-                  ? `All papers (${papers.length})`
-                  : "Add PDFs to search across papers"}
-              </option>
-            )}
-          </select>
+          <details className="scope" key={papers.length}>
+            <summary title="Filter papers">{selected} ▾</summary>
+            <div>
+              <button disabled={busy} onClick={() => choose([])}>
+                Search all papers {documents.length === 0 ? "✓" : ""}
+              </button>
+              {papers.map((p) => (
+                <label key={p.id}>
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={documents.includes(p.id)}
+                    onChange={(e) =>
+                      choose(
+                        e.target.checked
+                          ? [...documents, p.id]
+                          : documents.filter((id) => id !== p.id),
+                      )
+                    }
+                  />
+                  {p.title} · {p.pages} pp.
+                </label>
+              ))}
+              <small>Leave unchecked to search the entire library.</small>
+            </div>
+          </details>
         </div>
         <input
           hidden
@@ -377,7 +383,7 @@ export function App() {
           title="New conversation"
           onClick={() => {
             setTurns([]);
-            setFocus({ ...cover, paper: current?.id });
+            setFocus(cover);
             setText("");
           }}
         >
@@ -391,7 +397,7 @@ export function App() {
           <PanelRight />
         </button>
       </header>
-      <main className={visible ? "show" : ""}>
+      <main className={visible && preview.paper ? "show" : ""}>
         <section>
           <div className="chat" ref={chat}>
             {turns.length ? (
@@ -401,34 +407,55 @@ export function App() {
                 <div className="eyebrow">
                   <span /> AI &amp; MATHEMATICS
                 </div>
-                <h1>{current ? "Ask the paper" : "Ask across papers"}</h1>
+                <h1>
+                  {!papers.length
+                    ? "Add your first paper"
+                    : active.length === 1
+                      ? "Ask the paper"
+                      : "Ask across papers"}
+                </h1>
                 <p>
-                  Explore {selected} with answers linked to the original pages.
+                  {!papers.length
+                    ? "Upload searchable academic or technical PDFs to get started."
+                    : active.length === 1
+                      ? active[0].title
+                      : "Search " +
+                        active.length +
+                        " papers with citations linked to the original pages."}
                 </p>
                 <div className="suggestions">
-                  {(scope === "default"
-                    ? suggestions
-                    : suggestions.map((item, i) => ({
-                        ...item,
-                        q: (current
-                          ? [
-                              "What is the main contribution?",
-                              "What evidence supports the main results?",
-                              "Which assumptions does the method rely on?",
-                            ]
-                          : [
-                              "Compare the main contributions of these papers.",
-                              "What methods do these papers use?",
-                              "How do their limitations differ?",
-                            ])[i],
-                      }))
-                  ).map(({ icon: Icon, q }) => (
-                    <button key={q} onClick={() => ask(q)}>
-                      <Icon />
-                      {q}
+                  {!papers.length ? (
+                    <button
+                      disabled={busy}
+                      onClick={() => input.current?.click()}
+                    >
+                      <FileText />
+                      Choose PDFs
                       <ArrowUpRight />
                     </button>
-                  ))}
+                  ) : (
+                    (active.length === 1
+                      ? [
+                          "What is the main contribution?",
+                          "What evidence supports the main results?",
+                          "Which assumptions does the method rely on?",
+                        ]
+                      : [
+                          "Compare the main contributions of these papers.",
+                          "What methods do these papers use?",
+                          "How do their limitations differ?",
+                        ]
+                    ).map((q, i) => {
+                      const Icon = suggestions[i];
+                      return (
+                        <button key={q} onClick={() => ask(q)}>
+                          <Icon />
+                          {q}
+                          <ArrowUpRight />
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
               </div>
             )}
@@ -443,7 +470,12 @@ export function App() {
             >
               <textarea
                 aria-label="Question"
-                placeholder="Ask about this paper…"
+                disabled={!papers.length}
+                placeholder={
+                  papers.length
+                    ? "Ask about your papers…"
+                    : "Upload a PDF to ask a question…"
+                }
                 rows={2}
                 maxLength={800}
                 value={text}
@@ -473,18 +505,20 @@ export function App() {
                     <Square />
                   </button>
                 ) : (
-                  <button title="Send" disabled={!text.trim()}>
+                  <button
+                    title="Send"
+                    disabled={!text.trim() || !papers.length}
+                  >
                     <ArrowUp />
                   </button>
                 )}
               </div>
             </form>
-            {/* <small>
-              <ShieldCheck /> Processed locally · Answers may contain errors
-            </small> */}
           </footer>
         </section>
-        {visible && <Reader key={focus.paper || "default"} focus={focus} />}
+        {visible && preview.paper && (
+          <Reader key={preview.paper} focus={preview} />
+        )}
       </main>
     </>
   );

@@ -4,134 +4,107 @@ import hashlib
 import json
 import os
 import re
+from itertools import zip_longest
 from pathlib import Path
 
-import pymupdf
 from fastapi import HTTPException
 
-from .domain import DATA, PDF, PDF_HASH, Block, digest
-from .retrieval import Search, embed, index, tokens
+from . import retrieval
+from .domain import DATA, Block, digest
+from .ingest import VERSION, parse_upload
+from .retrieval import Search, index
 
 DIRECTORY = DATA / "papers"
 
 
-def parse_upload(raw: bytes, key: str):
-    if not raw.startswith(b"%PDF-"):
-        raise HTTPException(422, "Choose a PDF file.")
-    blocks = []
-    try:
-        with pymupdf.open(stream=raw, filetype="pdf") as doc:
-            if doc.needs_pass or not 1 <= len(doc) <= 120:
-                raise HTTPException(422, "Use an unlocked PDF with up to 120 pages.")
-            for page in doc:
-                for x, y, r, b, text, _, kind in page.get_text("blocks", sort=True):
-                    if kind or not text.strip():
-                        continue
-                    text = " ".join(re.sub(r"(?<=[a-z])-\n(?=[a-z])", "", text).split())
-                    if len(text) < 4:
-                        continue
-                    box = [
-                        x / page.rect.width,
-                        y / page.rect.height,
-                        r / page.rect.width,
-                        b / page.rect.height,
-                    ]
-                    for start in range(0, len(text), 750):
-                        part = text[start : start + 750]
-                        if (
-                            blocks
-                            and blocks[-1].page == page.number + 1
-                            and len(blocks[-1].text) + len(part) < 800
-                        ):
-                            prev = blocks[-1]
-                            prev.text += " " + part
-                            prev.box = [
-                                min(prev.box[0], box[0]),
-                                min(prev.box[1], box[1]),
-                                max(prev.box[2], box[2]),
-                                max(prev.box[3], box[3]),
-                            ]
-                        else:
-                            blocks.append(
-                                Block(
-                                    id=f"{key}-{len(blocks)}",
-                                    page=page.number + 1,
-                                    section=f"Page {page.number + 1}",
-                                    kind="text",
-                                    text=part,
-                                    box=box,
-                                )
-                            )
-                        if len(blocks) > 600:
-                            raise HTTPException(413, "Paper exceeds the local indexing limit.")
-            if not blocks:
-                raise HTTPException(422, "This PDF needs OCR. Select a PDF with searchable text.")
-            return blocks, len(doc)
-    except (ValueError, RuntimeError, pymupdf.FileDataError) as exc:
-        raise HTTPException(422, "Unable to read this PDF.") from exc
-
-
 class Library:
-    def __init__(self, default):
-        self.entries = {"default": {"id": "default", "title": "DeepSeek-V3.2", "pages": 23}}
-        self.searches = {"default": default}
-        DIRECTORY.mkdir(exist_ok=True)
+    def __init__(self):
+        self.entries = {}
+        self.blocks = []
+        self.collections = {}
+        DIRECTORY.mkdir(exist_ok=True, parents=True)
         for path in sorted(DIRECTORY.glob("*.json")):
-            manifest = json.loads(path.read_text())
-            if digest(path.with_suffix(".pdf")) != path.stem:
+            pdf = path.with_suffix(".pdf")
+            if not pdf.exists() or digest(pdf) != path.stem:
                 continue
-            self.register(manifest["paper"], [Block.model_validate(b) for b in manifest["blocks"]])
-
-    def register(self, paper, blocks):
-        key = paper["id"]
-        self.searches[key] = Search(blocks, index(blocks, os.getenv("PL_MEMORY") == "1"))
-        self.entries[key] = paper
+            manifest = json.loads(path.read_text())
+            paper = manifest["paper"]
+            if paper["id"] != path.stem:
+                continue
+            if manifest.get("version") != VERSION:
+                self.upload(pdf.read_bytes(), paper["title"] + ".pdf")
+                continue
+            blocks = [Block.model_validate(b) for b in manifest["blocks"]]
+            self.collections[path.stem] = index(blocks, os.getenv("PL_MEMORY") == "1")
+            self.blocks.extend(blocks)
+            self.entries[path.stem] = paper
+        self.search = Search(self.blocks, self.collections)
 
     def upload(self, raw, title):
         key = hashlib.sha256(raw).hexdigest()
-        if key == PDF_HASH:
-            return self.entries["default"]
         if key in self.entries:
             return self.entries[key]
         blocks, pages = parse_upload(raw, key)
         paper = {"id": key, "title": Path(title).stem[:120] or "Untitled paper", "pages": pages}
-        search = Search(blocks, index(blocks, os.getenv("PL_MEMORY") == "1"))
+        collection = index(blocks, os.getenv("PL_MEMORY") == "1")
         try:
             (DIRECTORY / f"{key}.pdf").write_bytes(raw)
             temp = DIRECTORY / f"{key}.tmp"
             temp.write_text(
-                json.dumps({"paper": paper, "blocks": [b.model_dump() for b in blocks]})
+                json.dumps(
+                    {"version": VERSION, "paper": paper, "blocks": [b.model_dump() for b in blocks]}
+                )
             )
             temp.replace(DIRECTORY / f"{key}.json")
         except OSError:
             temp_path = DIRECTORY / f"{key}.tmp"
             temp_path.unlink(missing_ok=True)
             raise
-        self.searches[key] = search
+        self.collections[key] = collection
+        self.blocks.extend(blocks)
+        self.search = Search(self.blocks, self.collections)
         self.entries[key] = paper
         return paper
 
     def path(self, key):
         if key not in self.entries:
             raise HTTPException(404)
-        return PDF if key == "default" else DIRECTORY / f"{key}.pdf"
+        return DIRECTORY / f"{key}.pdf"
 
-    def retrieve(self, q, scope):
-        if scope == "default":
-            return self.searches["default"].retrieve(q)
-        keys = list(self.entries) if scope == "all" else [scope]
-        vector = embed([q], True)
-        groups = []
-        for key in keys:
-            hits = self.searches[key].retrieve(q, vector=vector)
-            title = self.entries[key]["title"]
-            groups.append(
-                [b.model_copy(update={"section": f"{title} · {b.section}"}) for b in hits]
+    def retrieve(self, q, documents):
+        allowed = list(dict.fromkeys(documents or self.entries))
+        # Exact filename mentions disambiguate papers with the same figure numbers.
+        named = []
+        for key in allowed:
+            title = re.sub(r"^\d{4}\.\d{4,5}(?:v\d+)?[-_ ]+", "", self.entries[key]["title"])
+            if (
+                len(title) >= 3
+                and title.lower() not in {"paper", "document", "untitled"}
+                and re.search(rf"(?<!\w){re.escape(title)}(?!\w)", q, re.IGNORECASE)
+            ):
+                named.append(key)
+        compare = re.search(
+            r"\b(compare|versus|vs|differ\w*|contrast|these papers)\b", q, re.IGNORECASE
+        )
+        targets = named if len(named) >= 2 else allowed
+        if compare and len(targets) > 1:
+            vector = retrieval.embed([q], True)
+            groups = [self.search.retrieve(q, documents=[key], vector=vector) for key in targets]
+            if len(groups) > 6:
+                leaders = self.search.retrieve(q, documents=targets, vector=vector, limit=30)
+                order = list(dict.fromkeys(b.paper for b in leaders))
+                groups.sort(
+                    key=lambda group: (
+                        order.index(group[0].paper) if group[0].paper in order else len(order)
+                    )
+                )
+            hits = [hit for row in zip_longest(*groups) for hit in row if hit][:6]
+        else:
+            reference = re.search(
+                r"\b(?:fig(?:ure)?|table|eq(?:uation)?)\.?\s*\(?\d+", q, re.IGNORECASE
             )
-        # Reserve evidence from different papers within the generator context budget.
-        if len(groups) > 6:
-            terms = set(tokens(q))
-            groups.sort(
-                key=lambda group: len(terms.intersection(tokens(group[0].searchable))), reverse=True
-            )
-        return [group[i] for i in range(6) for group in groups if i < len(group)][:6]
+            hits = self.search.retrieve(q, documents=named if named and reference else allowed)
+        return [
+            b.model_copy(update={"section": self.entries[b.paper]["title"] + " · " + b.section})
+            for b in hits
+        ]

@@ -8,9 +8,6 @@ from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data"
-PDF = DATA / "paper.pdf"
-REVISION = "2512.02556v1"
-PDF_HASH = "2bec0671778769c159ec389412727d1f3d4889fe1c71564b61edaa24705bd17b"
 
 
 def digest(path: Path) -> str:
@@ -20,15 +17,12 @@ def digest(path: Path) -> str:
 
 class Block(BaseModel):
     id: str
+    paper: str
     page: int = Field(ge=1)
     kind: Literal["text", "figure", "table", "row", "equation"]
     section: str
     text: str
-    parent: str = ""
-    equation: str = ""
-    cells: dict[str, str] = {}
     box: list[float] = []
-    links: list[str] = []
 
     @property
     def searchable(self) -> str:
@@ -36,10 +30,13 @@ class Block(BaseModel):
 
 
 class Question(BaseModel):
+    model_config = {"extra": "forbid"}
     history: list[Annotated[str, Field(min_length=1, max_length=800)]] = Field(
         default_factory=list, max_length=4
     )
-    scope: str = "default"
+    documents: list[Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]] = Field(
+        default_factory=list, max_length=100
+    )
     text: str = Field(min_length=1, max_length=800)
 
 

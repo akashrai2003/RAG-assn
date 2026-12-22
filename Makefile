@@ -23,17 +23,17 @@ lint:
 	.venv/bin/ruff format --check src tests evaluations
 
 evaluate:
-	$(PY) evaluations/run.py
-	$(PY) evaluations/run.py --dataset evaluations/holdout.jsonl
+	$(PY) evaluations/run.py --pdf "$(PDF)"
+	$(PY) evaluations/run.py --pdf "$(PDF)" --dataset evaluations/holdout.jsonl
 	$(MAKE) score
 
 score:
 	$(PY) evaluations/score.py
 
 answers:
-	$(PY) evaluations/run.py --answers
+	$(PY) evaluations/run.py --pdf "$(PDF)" --answers
 
 .PHONY: check-pdf
+PDF ?= data/paper.pdf
 check-pdf:
-	$(PY) -m pdf_qa.ingest
-	$(PY) scripts/check_pdf.py
+	$(PY) scripts/check_pdf.py "$(PDF)"

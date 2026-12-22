@@ -517,3 +517,47 @@ form span {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.scope {
+  position: relative;
+  max-width: 27vw;
+  font-size: 14px;
+}
+.scope summary {
+  cursor: pointer;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.scope > div {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  z-index: 10;
+  width: min(360px, 75vw);
+  max-height: 55vh;
+  overflow: auto;
+  background: white;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 26px #18373520;
+}
+.scope label,
+.scope button {
+  display: flex;
+  gap: 8px;
+  padding: 10px 4px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.scope input {
+  accent-color: var(--teal);
+}
+.scope small {
+  display: block;
+  padding: 8px 4px;
+}

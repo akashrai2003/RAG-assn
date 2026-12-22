@@ -33,7 +33,5 @@ for port in 8189 8190; do
     exit 1
   }
 done
-.venv/bin/python -m pdf_qa.ingest
-if [[ "${PL_MEMORY:-0}" != 1 ]]; then .venv/bin/python -m pdf_qa.retrieval; fi
 setsid .venv/bin/uvicorn pdf_qa.api:app --host 127.0.0.1 --port 8765 --no-access-log & pids+=($!)
 wait -n

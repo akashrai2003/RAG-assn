@@ -8,6 +8,7 @@ vi.mock("./Reader", () => ({
     <aside>Page {focus.page}</aside>
   ),
 }));
+const papers = [{ id: "a".repeat(64), title: "Alpha", pages: 16 }];
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -19,7 +20,13 @@ test("a streamed claim links to its page and can be cleared", async () => {
       "sources",
       {
         blocks: [
-          { page: 15, id: "T3", text: "source row", section: "Results" },
+          {
+            paper: papers[0].id,
+            page: 15,
+            id: "T3",
+            text: "source row",
+            section: "Results",
+          },
         ],
         search: 57,
       },
@@ -35,13 +42,16 @@ test("a streamed claim links to its page and can be cleared", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url) =>
-      url === "/api/health"
-        ? Response.json({ generator: true, embedder: true })
-        : new Response(events),
+      url === "/api/papers"
+        ? Response.json(papers)
+        : url === "/api/health"
+          ? Response.json({ generator: true, embedder: true })
+          : new Response(events),
     ),
   );
   render(<App />);
-  fireEvent.click(screen.getByText(/Compare Speciale/));
+  await screen.findByText("Ask the paper");
+  fireEvent.click(screen.getByText(/main contribution/));
   expect(await screen.findByText("A comparison.")).toBeTruthy();
   fireEvent.click(screen.getByText("p. 15"));
   expect(screen.getByText("Page 15")).toBeTruthy();
@@ -51,9 +61,14 @@ test("a streamed claim links to its page and can be cleared", async () => {
 test("a busy model returns a recoverable message", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response("", { status: 429 })),
+    vi.fn(async (url) =>
+      url === "/api/papers"
+        ? Response.json(papers)
+        : new Response("", { status: 429 }),
+    ),
   );
   render(<App />);
+  await screen.findByText("Ask the paper");
   fireEvent.change(screen.getByLabelText("Question"), {
     target: { value: "question" },
   });
@@ -83,11 +98,12 @@ test("renders successive words before displaying the final citation", async () =
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url) =>
-      url === "/api/ask" ? new Response(events) : Response.json([]),
+      url === "/api/ask" ? new Response(events) : Response.json(papers),
     ),
   );
   render(<App />);
-  fireEvent.click(screen.getByText(/Compare Speciale/));
+  await screen.findByText("Ask the paper");
+  fireEvent.click(screen.getByText(/main contribution/));
   expect(await screen.findByText("Each word")).toBeTruthy();
   expect(screen.queryByText("p. 7")).toBeNull();
   expect(await screen.findByText("Each word appears separately")).toBeTruthy();
@@ -100,7 +116,7 @@ test("sends answered questions only until the chat is cleared", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url, init) => {
-      if (url !== "/api/ask") return Response.json({});
+      if (url !== "/api/ask") return Response.json(papers);
       histories.push(JSON.parse(init.body).history);
       return new Response(
         'event: claim\ndata: {"text":"Answer ' +
@@ -110,6 +126,7 @@ test("sends answered questions only until the chat is cleared", async () => {
     }),
   );
   render(<App />);
+  await screen.findByText("Ask the paper");
   async function ask(question: string, n: number) {
     fireEvent.change(screen.getByLabelText("Question"), {
       target: { value: question },
@@ -122,4 +139,41 @@ test("sends answered questions only until the chat is cleared", async () => {
   fireEvent.click(screen.getByTitle("New conversation"));
   await ask("Explain Figure 3", 3);
   expect(histories).toEqual([[], ["Explain Figure 2"], []]);
+});
+
+test("empty library asks for a PDF", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json([])),
+  );
+  render(<App />);
+  expect(await screen.findByText("Add your first paper")).toBeTruthy();
+  expect(screen.getByTitle("Send").hasAttribute("disabled")).toBe(true);
+});
+
+test("searches all by default and sends a checked subset", async () => {
+  const scopes: string[][] = [];
+  const list = [
+    ...papers,
+    { id: "b".repeat(64), title: "Beta", pages: 3 },
+    { id: "c".repeat(64), title: "Gamma", pages: 5 },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url, init) => {
+      if (url !== "/api/ask") return Response.json(list);
+      scopes.push(JSON.parse(init.body).documents);
+      return new Response(
+        'event: claim\ndata: {"text":"Result","refs":[]}\n\nevent: done\ndata: {"answered":true}\n\n',
+      );
+    }),
+  );
+  render(<App />);
+  fireEvent.click(await screen.findByText(/Compare the main/));
+  await screen.findByText("Result");
+  fireEvent.click(screen.getByLabelText(/Alpha/));
+  fireEvent.click(screen.getByLabelText(/Beta/));
+  fireEvent.click(screen.getByText(/Compare the main/));
+  await screen.findByText("Result");
+  expect(scopes).toEqual([[], list.slice(0, 2).map((p) => p.id)]);
 });

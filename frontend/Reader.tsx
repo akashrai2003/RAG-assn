@@ -22,10 +22,9 @@ export type Block = {
   text: string;
   kind: string;
   box: number[];
-  equation: string;
 };
 export function Reader({ focus }: { focus: Block }) {
-  const url = "/api/document?id=" + (focus.paper || "default");
+  const url = "/api/document?id=" + focus.paper;
   const [doc, setDoc] = useState<PDFDocumentProxy>(),
     [page, setPage] = useState(1),
     [zoom, setZoom] = useState(1);

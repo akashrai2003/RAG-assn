@@ -7,15 +7,20 @@ import time
 from pathlib import Path
 
 from pdf_qa.answer import generate
-from pdf_qa.retrieval import Search
+from pdf_qa.domain import digest
+from pdf_qa.ingest import parse_upload
+from pdf_qa.retrieval import Search, index
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--answers", action="store_true")
     parser.add_argument("--dataset", default="evaluations/dev.jsonl")
+    parser.add_argument("--pdf", type=Path, default=Path("data/paper.pdf"))
     args = parser.parse_args()
-    search = Search.open()
+    key = digest(args.pdf)
+    blocks, _ = parse_upload(args.pdf.read_bytes(), key)
+    search = Search(blocks, {key: index(blocks, True)})
     output = Path("evaluations/reports") / Path(args.dataset).stem
     output.mkdir(exist_ok=True, parents=True)
     cases = [json.loads(line) for line in Path(args.dataset).read_text().splitlines()]

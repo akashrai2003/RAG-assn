@@ -16,15 +16,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .answer import UNKNOWN, generate
 from .conversation import resolve
-from .domain import DATA, REVISION, ROOT, Question
+from .domain import ROOT, Question
+from .guardrails import INSTRUCTION
 from .library import Library
-from .retrieval import Search
 
 
 @asynccontextmanager
 async def lifespan(app):
-    app.state.search = Search.open()
-    app.state.library = Library(app.state.search)
+    app.state.library = Library()
     app.state.slot = asyncio.Lock()
     yield
 
@@ -40,7 +39,13 @@ async def headers(request: Request, call_next):
         if request.headers.get("origin") not in (None, str(request.base_url).rstrip("/")):
             return Response(status_code=403)
         limit = 20 * 1024 * 1024 if request.url.path == "/api/papers" else 8192
-        if int(request.headers.get("content-length", limit + 1)) > limit:
+        length = request.headers.get("content-length", "")
+        if (
+            not length.isascii()
+            or not length.isdecimal()
+            or len(length) > 10
+            or int(length) > limit
+        ):
             return Response(status_code=413)
     response = await call_next(request)
     response.headers.update(
@@ -53,15 +58,8 @@ async def headers(request: Request, call_next):
     return response
 
 
-@app.get("/api/equations/{number}")
-def equation(number: int):
-    if not 1 <= number <= 9:
-        raise HTTPException(404)
-    return FileResponse(DATA / f"E{number}.png", media_type="image/png")
-
-
 @app.get("/api/document")
-def document(id: str = "default"):
+def document(id: str):
     return FileResponse(app.state.library.path(id), media_type="application/pdf")
 
 
@@ -89,7 +87,11 @@ def health():
                 services[name] = client.get(f"http://127.0.0.1:{port}/health").is_success
             except httpx.HTTPError:
                 services[name] = False
-    return {"revision": REVISION, "blocks": len(app.state.search.blocks), **services}
+    return {
+        "papers": len(app.state.library.entries),
+        "blocks": len(app.state.library.blocks),
+        **services,
+    }
 
 
 def event(name, data):
@@ -102,44 +104,48 @@ def stream(question, scope):
     trace = uuid4().hex[:12]
     sent = 0
     try:
-        yield event("status", "Searching the paper…")
-        blocks = app.state.library.retrieve(question, scope)
+        yield event("status", "Searching papers…")
+        blocks = [] if INSTRUCTION.search(question) else app.state.library.retrieve(question, scope)
+        blocks = [b for b in blocks if not INSTRUCTION.search(b.searchable)]
         elapsed = ms()
         yield event(
             "sources",
             {
-                "blocks": [
-                    dict(
-                        b.model_dump(),
-                        paper=b.id.split("-")[0] if len(b.id.split("-")[0]) == 64 else "default",
-                    )
-                    for b in blocks
-                ],
+                "blocks": [b.model_dump() for b in blocks],
                 "search": elapsed,
                 "trace": trace,
             },
         )
         yield event("status", "Reading the evidence…")
         first = None
-        claims = (
-            generate(question, blocks)
-            if scope == "default"
-            else generate(question, blocks, specialized=False)
-        )
+        claims = generate(question, blocks)
+        cited = set()
         for claim in claims:
             if first is None:
                 first = ms()
+            cited.update(blocks[i - 1].paper for i in claim["refs"])
             sent += 1
             for word in re.findall(r"\S+\s*", claim["text"]):
                 yield event("word", word)
             yield event("claim", claim)
         if not sent:
             yield event("claim", {"text": UNKNOWN, "refs": []})
+        if (
+            sent
+            and re.search(r"\b(compare|versus|vs|differ\w*|contrast)\b", question, re.IGNORECASE)
+            and len(cited) < len({b.paper for b in blocks})
+        ):
+            yield event(
+                "claim",
+                {
+                    "text": "This comparison is partial. I could only verify claims for the cited papers.",
+                    "refs": [],
+                },
+            )
         yield event("done", {"total": ms(), "first": first, "answered": bool(sent)})
         log.info(
-            "trace=%s revision=%s sources=%s claims=%s ms=%s",
+            "trace=%s sources=%s claims=%s ms=%s",
             trace,
-            REVISION,
             [b.id for b in blocks],
             sent,
             ms(),
@@ -153,7 +159,9 @@ def stream(question, scope):
 
 @app.post("/api/ask")
 async def ask(body: Question):
-    if body.scope != "all" and body.scope not in app.state.library.entries:
+    if not app.state.library.entries:
+        raise HTTPException(409, "Upload a paper first")
+    if set(body.documents).difference(app.state.library.entries):
         raise HTTPException(404)
     if not body.text.strip():
         raise HTTPException(422)
@@ -165,7 +173,7 @@ async def ask(body: Question):
 
         async with app.state.slot:
             async for packet in iterate_in_threadpool(
-                stream(resolve(body.text.strip(), body.history), body.scope)
+                stream(resolve(body.text.strip(), body.history), body.documents)
             ):
                 yield packet
 
