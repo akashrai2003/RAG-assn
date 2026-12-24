@@ -28,7 +28,7 @@ def isolated(tmp_path, monkeypatch):
         return [[1.0, 0.0] if "alpha" in text.lower() else [0.0, 1.0] for text in inputs]
 
     monkeypatch.setattr(retrieval, "embed", embed)
-    monkeypatch.setattr(api, "generate", lambda *args: iter([]))
+    monkeypatch.setattr(api, "generate", lambda *args, **kwargs: iter([]))
 
 
 @pytest.mark.parametrize(
@@ -126,6 +126,43 @@ def test_injection_excluded_before_sources(isolated):
             answer = client.post("/api/ask", json={"text": question})
             sources = answer.text.split("event: sources\ndata: ")[1].splitlines()[0]
             assert json.loads(sources)["blocks"] == []
+
+
+def test_follow_up_search_uses_rewrite_and_keeps_scope(isolated, monkeypatch):
+    retrieve = library.Library.retrieve
+
+    def rewrite(question, history):
+        assert question == "How does it work?"
+        assert history == ["Explain Alpha"]
+        return "How does the Alpha architecture work?"
+
+    def search(self, query, documents):
+        assert query == "How does the Alpha architecture work?"
+        assert documents == [selected["id"]]
+        return retrieve(self, query, documents)
+
+    def answer(question, blocks, *, search_query):
+        assert question == "How does it work?"
+        assert search_query == "How does the Alpha architecture work?"
+        assert {block.paper for block in blocks} == {selected["id"]}
+        yield {"text": "The selected paper discusses Alpha.", "refs": [1]}
+
+    monkeypatch.setattr(api, "resolve", rewrite)
+    monkeypatch.setattr(api, "generate", answer)
+    monkeypatch.setattr(library.Library, "retrieve", search)
+    with TestClient(api.app) as client:
+        client.post("/api/papers", content=pdf("Alpha in another paper"))
+        selected = client.post("/api/papers", content=pdf("Alpha architecture")).json()
+        response = client.post(
+            "/api/ask",
+            json={
+                "text": "How does it work?",
+                "history": ["Explain Alpha"],
+                "documents": [selected["id"]],
+            },
+        )
+        assert "event: claim" in response.text
+        assert '"answered": true' in response.text
 
 
 def test_named_comparison_excludes_unrelated_papers(isolated):

@@ -23,6 +23,10 @@ PyMuPDF extracts page-local text, section labels, caption candidates and normali
 
 BM25 and dense retrieval feed reciprocal rank fusion. A comparison can reserve evidence from multiple papers. Up to six passages go to the local generator. The server validates each completed line before sending word events. The browser paces display and opens the cited page. The latest four answered questions can help resolve follow-ups.
 
+On turns with history, the same local model rewrites the latest question into a standalone search query before retrieval. For example, after “Explain Figure 2 in FlashAttention,” the follow-up “How does it work?” can become “How does Figure 2 in FlashAttention work?” The browser supplies earlier user questions. The original question still goes to the answer model, with the rewrite as context if it changed. Selected documents constrain retrieval, and only retrieved excerpts serve as evidence. The first turn skips the extra inference call. If the rewrite fails, search uses the original question.
+
+For an interview walkthrough, trace `api.ask` → `conversation.resolve` → `Library.retrieve` / `Search.retrieve` → `answer.generate` → `guardrails.validate`. The model helps resolve what the user means. Python handles PDF structure, search scope, source IDs and citation checks. The rewrite adds latency and can misread ambiguous history. The citation and numeric checks catch some unsupported claims. Semantic support still needs separate evaluation.
+
 This single-user demo has no authentication. Keep it on localhost. Prompt filters, source ID checks and numeric consistency checks reduce common errors. They cannot guarantee factual correctness or defeat every indirect instruction.
 
 ## Checks

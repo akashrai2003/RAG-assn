@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data"
+MAX_QUESTION_LENGTH = 800
 
 
 def digest(path: Path) -> str:
@@ -31,13 +32,13 @@ class Block(BaseModel):
 
 class Question(BaseModel):
     model_config = {"extra": "forbid"}
-    history: list[Annotated[str, Field(min_length=1, max_length=800)]] = Field(
+    history: list[Annotated[str, Field(min_length=1, max_length=MAX_QUESTION_LENGTH)]] = Field(
         default_factory=list, max_length=4
     )
     documents: list[Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]] = Field(
         default_factory=list, max_length=100
     )
-    text: str = Field(min_length=1, max_length=800)
+    text: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH)
 
 
 def auth_headers() -> dict[str, str]:

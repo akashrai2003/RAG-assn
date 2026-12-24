@@ -11,7 +11,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.concurrency import run_in_threadpool
+from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .answer import UNKNOWN, generate
@@ -98,27 +98,34 @@ def event(name, data):
     return f"event: {name}\ndata: {json.dumps(data)}\n\n"
 
 
-def stream(question, scope):
+def stream(question, scope, history):
     start = time.perf_counter()
     ms = lambda: round((time.perf_counter() - start) * 1000)
     trace = uuid4().hex[:12]
     sent = 0
     try:
+        blocked = bool(INSTRUCTION.search(question))
+        search_query = question
+        if history and not blocked:
+            yield event("status", "Resolving question context…")
+            search_query = resolve(question, history)
         yield event("status", "Searching papers…")
-        blocks = [] if INSTRUCTION.search(question) else app.state.library.retrieve(question, scope)
+        search_start = ms()
+        blocks = [] if blocked else app.state.library.retrieve(search_query, scope)
         blocks = [b for b in blocks if not INSTRUCTION.search(b.searchable)]
-        elapsed = ms()
         yield event(
             "sources",
             {
                 "blocks": [b.model_dump() for b in blocks],
-                "search": elapsed,
+                "search": ms() - search_start,
                 "trace": trace,
             },
         )
         yield event("status", "Reading the evidence…")
         first = None
-        claims = generate(question, blocks)
+        claims = generate(
+            question, blocks, search_query=search_query if search_query != question else None
+        )
         cited = set()
         for claim in claims:
             if first is None:
@@ -132,7 +139,9 @@ def stream(question, scope):
             yield event("claim", {"text": UNKNOWN, "refs": []})
         if (
             sent
-            and re.search(r"\b(compare|versus|vs|differ\w*|contrast)\b", question, re.IGNORECASE)
+            and re.search(
+                r"\b(compare|versus|vs|differ\w*|contrast)\b", search_query, re.IGNORECASE
+            )
             and len(cited) < len({b.paper for b in blocks})
         ):
             yield event(
@@ -169,11 +178,9 @@ async def ask(body: Question):
         raise HTTPException(429, "One question is already running")
 
     async def events():
-        from starlette.concurrency import iterate_in_threadpool
-
         async with app.state.slot:
             async for packet in iterate_in_threadpool(
-                stream(resolve(body.text.strip(), body.history), body.documents)
+                stream(body.text.strip(), body.documents, body.history)
             ):
                 yield packet
 
